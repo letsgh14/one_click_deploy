@@ -801,7 +801,7 @@ log "Wgrywanie reguł alertów Airflow..."
 kubectl apply -f /tmp/airflow-alerts.yaml
 
 log "Monitoring gotowy:"
-log "  Grafana:    http://$EXTERNAL_IP:30300  (admin / Gr@fana#K8s$2024!xQ)"
+log "  Grafana:    http://$EXTERNAL_IP:30300  (admin / Gr@fana#K8s\$2024!xQ)"
 log "  Prometheus: http://$EXTERNAL_IP:30090"
 
 # ── Gotowe ─────────────────────────────────────────────────────────────────────
@@ -812,6 +812,6 @@ log "========================================"
 log "SETUP ZAKOŃCZONY"
 log "Airflow UI:    http://$EXTERNAL_IP:30080  (admin / $ADMIN_PASSWORD)"
 log "JupyterHub:    http://$EXTERNAL_IP:30088  (analityk01..16 / JupyterCourse2024!)"
-log "Grafana:       http://$EXTERNAL_IP:30300  (admin / Gr@fana#K8s$2024!xQ)"
+log "Grafana:       http://$EXTERNAL_IP:30300  (admin / Gr@fana#K8s\$2024!xQ)"
 log "Prometheus:    http://$EXTERNAL_IP:30090"
 log "========================================"
