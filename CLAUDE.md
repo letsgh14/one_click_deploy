@@ -17,6 +17,15 @@ Nie uruchamiaj lokalnie, nawet jeśli README to pokazuje:
 - `scripts/green-blue-switch.sh deploy|switch|rollback`, `helm install/upgrade/uninstall/rollback`, `kubectl apply/patch/scale/delete/edit/exec`
 - modyfikujących poleceń `gcloud` i `gsutil` (create, delete, update, IAM, `cp`/`rm` do bucketów)
 
+### Blokada w `.claude/settings.json`
+
+Te operacje oraz odczyt `.env` blokuje `permissions.deny` w `.claude/settings.json`, także z flagami globalnymi (`terraform -chdir=...`, `kubectl -n ...`), przez `bash <skrypt>` i w poleceniach łączonych (`&&`, `;`, `|`). Polecenia z sekcji „Lint” i „Odczyt” działają, w tym `green-blue-switch.sh status`.
+
+- Odmowa jest zamierzona: nie obchodź jej inną formą polecenia, tylko przygotuj zmianę w kodzie.
+- Reguły dopasowują tekst polecenia, więc nie są granicą bezpieczeństwa. Nie łapią np. `/usr/bin/terraform apply`, `bash -c "terraform apply"`, `ssh <master> 'kubectl delete ...'` ani skryptu w Pythonie czytającego `.env`. Zakaz obowiązuje także wtedy.
+- Blokowane są też niegroźne warianty: `gsutil cp` i `gcloud storage cp` w obie strony, `kubectl apply --dry-run`, `kubectl -n <ns> auth can-i create ...` (tu podaj `-n` na końcu).
+- `*` na końcu reguły obejmuje polecenie bez argumentów tylko wtedy, gdy jest jedynym `*`. Reguła z `*` w środku wymaga pary: `Bash(terraform -chdir=* apply)` i `Bash(terraform -chdir=* apply *)`.
+
 ## Polecenia
 
 ### Lint
@@ -98,7 +107,7 @@ Zależności, których nie widać w jednym pliku:
 - `destroy.sh` nie przekazuje wymaganych zmiennych z hasłami.
 - README odwołuje się do nieistniejących w repo `.env.example`, `Datasets/` i plików `*_presentation.md`, `*_basics.md`. Podaje też bucket `{project}-airflow-spark-dags`; faktyczna nazwa to `<project>-airflow-spark-course-dags`.
 - Outputy `airflow_ui` (port 8080) i `spark_master_ui` są nieaktualne; Airflow działa na 30080, a Sparka usunięto.
-- `.gitignore` ignoruje `*.json` poza `helm/`; inne pliki JSON (np. `.claude/settings.json`) wymagają `git add -f`.
+- `.gitignore` ignoruje `*.json` poza `helm/` i `.claude/settings.json`; inne pliki JSON wymagają `git add -f` albo kolejnego wyjątku.
 
 ## Commity
 
