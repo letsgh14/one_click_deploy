@@ -119,11 +119,10 @@ fi
 
 # Role obejmują cały projekt, więc konto sięga też do bucketów i kont usługi
 # innych aplikacji w tym samym projekcie. Używaj tylko projektu szkoleniowego.
+# editor zamiast węższych ról (compute.admin itd.), bo konto kursanta może nadawać
+# tylko role z listy administratora. storage.admin jest potrzebny do IAM bucketów.
 for role in \
-  roles/compute.admin \
-  roles/iam.serviceAccountAdmin \
-  roles/iam.serviceAccountUser \
-  roles/serviceusage.serviceUsageAdmin \
+  roles/editor \
   roles/storage.admin; do
   echo "    ${role}"
   retry gcloud projects add-iam-policy-binding "$PROJECT_ID" \
