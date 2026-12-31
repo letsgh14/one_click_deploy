@@ -111,6 +111,8 @@ echo $AIRFLOW_ADMIN_PASSWORD
 | `JUPYTERHUB_ADMIN_PASSWORD` | Hasło admina JupyterHub | Silne hasło min. 12 znaków |
 | `JUPYTERHUB_ANALYST_PASSWORD` | Hasło dla analityków w JupyterHub | Silne hasło min. 12 znaków |
 | `GRAFANA_ADMIN_PASSWORD` | Hasło admina Grafana | Silne hasło min. 12 znaków |
+| `TF_STATE_BUCKET` | Bucket ze zdalnym state Terraforma | `my-gcp-project-tfstate` |
+| `TF_STATE_PREFIX` | Prefix state w buckecie | `one-click-deploy` |
 
 ### Bezpieczeństwo
 
@@ -147,6 +149,7 @@ Wymagane zmienne w `.env`:
 - `AIRFLOW_ANALYST_PASSWORD` — hasło dla kont analityków
 - `JUPYTERHUB_ADMIN_PASSWORD` — hasło admin JupyterHub
 - `GRAFANA_ADMIN_PASSWORD` — hasło admin Grafana
+- `TF_STATE_BUCKET`, `TF_STATE_PREFIX` — zdalny state (patrz [Zdalny state](#zdalny-state))
 
 ```bash
 # Załaduj zmienne
@@ -194,8 +197,7 @@ gsutil -m cp scripts/*.py gs://{project}-airflow-spark-dags/dags/admin/
 │   ├── vms.tf                  # GCE instances (master, workers)
 │   ├── network.tf              # VPC, subnets, firewall
 │   ├── gcs.tf                  # Cloud Storage buckets
-│   ├── outputs.tf              # IPs, URLs, SSH commands
-│   └── terraform.tfstate       # State (nie commitować!)
+│   └── outputs.tf              # IPs, URLs, SSH commands
 │
 ├── scripts/
 │   ├── deploy.sh               # Główny skrypt deploy (invoke terraform)
@@ -242,8 +244,10 @@ gsutil -m cp scripts/*.py gs://{project}-airflow-spark-dags/dags/admin/
 ```bash
 cd terraform
 
-# Inicjalizacja
-terraform init
+# Inicjalizacja (state w GCS)
+terraform init \
+  -backend-config="bucket=$TF_STATE_BUCKET" \
+  -backend-config="prefix=$TF_STATE_PREFIX"
 
 # Plan zmian
 terraform plan -var="project_id=$PROJECT_ID"
@@ -258,6 +262,52 @@ terraform output
 terraform destroy -var="project_id=$PROJECT_ID"
 ```
 
+### Wdrożenie przez GitHub Actions
+
+Workflow **Deploy** (`.github/workflows/deploy.yml`) uruchamia się ręcznie: Actions → Deploy → Run workflow. Zawsze robi lint i `terraform plan`. Oba pola są domyślnie wyłączone:
+
+- `run_apply` — wdraża dokładnie ten plan, który widać w logu; działa tylko z gałęzi `main`
+- `run_smoke_test` — sprawdza, czy Airflow, JupyterHub, Grafana i Prometheus odpowiadają (do 30 minut); działa też bez `run_apply`, na istniejącym klastrze. Runner musi mieć dostęp do portów UI, więc `allowed_cidr` nie może go odcinać.
+
+Ustawienia w Settings → Secrets and variables → Actions:
+
+| Rodzaj | Nazwa | Opis |
+|--------|-------|------|
+| Variable | `GCP_PROJECT_ID` | GCP Project ID |
+| Variable | `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/<NUMER>/locations/global/workloadIdentityPools/<PULA>/providers/<PROVIDER>` |
+| Variable | `GCP_SERVICE_ACCOUNT` | E-mail konta usługi, które wdraża |
+| Variable | `TF_STATE_BUCKET` | Bucket ze state |
+| Variable | `TF_STATE_PREFIX` | Prefix state, ten sam co przy migracji |
+| Variable | `SSH_PUBLIC_KEY` | Treść publicznego klucza SSH |
+| Secret | `AIRFLOW_ADMIN_PASSWORD`, `AIRFLOW_ANALYST_PASSWORD`, `JUPYTERHUB_ADMIN_PASSWORD`, `JUPYTERHUB_ANALYST_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` | Hasła |
+
+Logowanie do GCP działa przez Workload Identity Federation, bez klucza konta usługi. Ogranicz provider do tego repozytorium (warunek na `assertion.repository`). Konto usługi potrzebuje praw do Compute Engine, Cloud Storage, kont usługi (tworzenie i użycie) i włączania API oraz dostępu do bucketu ze state.
+
+Workflow używa domyślnych wartości pozostałych zmiennych Terraforma. Jeśli klaster stoi w innym `REGION` lub `ZONE` niż domyślne, najpierw zmień je w `terraform/variables.tf`; inaczej plan pokaże odtworzenie maszyn.
+
+### Zdalny state
+
+State leży w GCS. Bucket tworzy administrator, poza tym kodem Terraforma. State zawiera hasła, więc włącz wersjonowanie i ogranicz dostęp:
+
+```bash
+gcloud storage buckets create "gs://$TF_STATE_BUCKET" --project="$PROJECT_ID" \
+  --location=europe-west1 --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update "gs://$TF_STATE_BUCKET" --versioning
+```
+
+**Jeśli istnieje wcześniejszy lokalny state, administrator migruje go przed pierwszym uruchomieniem CI.** Bez tego CI zobaczy pusty state i spróbuje utworzyć wszystko od nowa. Na maszynie z plikiem `terraform/terraform.tfstate`:
+
+```bash
+cd terraform
+cp terraform.tfstate ~/terraform.tfstate.przed-migracja
+terraform init -migrate-state \
+  -backend-config="bucket=$TF_STATE_BUCKET" \
+  -backend-config="prefix=$TF_STATE_PREFIX"
+terraform state list    # powinna pokazać istniejące zasoby
+```
+
+Potem uruchom workflow bez zaznaczania pól i sprawdź, że plan nie tworzy zasobów od nowa. Kopię state (zawiera hasła) usuń po udanej migracji.
+
 ### Zmienne Terraform
 
 Domyślne wartości w `terraform/variables.tf`:
@@ -271,7 +321,8 @@ Domyślne wartości w `terraform/variables.tf`:
 | `master_machine_type` | `e2-standard-2` | 2 vCPU, 8 GB RAM |
 | `worker_machine_type` | `e2-standard-4` | 4 vCPU, 16 GB RAM × 2 nodes |
 | `allowed_cidr` | `0.0.0.0/0` | CIDR dla dostępu SSH |
-| `ssh_pub_key_path` | `~/.ssh/id_ed25519.pub` | Publiczny klucz SSH |
+| `ssh_public_key` | `""` | Treść publicznego klucza SSH; ma pierwszeństwo przed `ssh_pub_key_path` |
+| `ssh_pub_key_path` | `~/.ssh/id_ed25519.pub` | Ścieżka do klucza, gdy `ssh_public_key` jest puste |
 
 ---
 
