@@ -8,9 +8,9 @@ Infrastruktura kursu Apache Airflow: klaster Kubernetes (kubeadm, 1 master + 2 w
 
 Każda zmiana infrastruktury (zasoby GCP, state Terraforma, klaster) przechodzi przez commit, PR i workflow GitHub Actions. Lokalnie wolno tylko lintować i czytać.
 
-Wdraża `.github/workflows/deploy.yml`, uruchamiany ręcznie (`workflow_dispatch`). Zawsze robi lint i `plan`; `run_apply` (tylko z `main`) i `run_smoke_test` są domyślnie wyłączone. Nie uruchamiaj go z `run_apply` bez wyraźnej prośby użytkownika. Wymagane zmienne i sekrety opisuje README.
+Wdraża `.github/workflows/deploy.yml`, uruchamiany ręcznie (`workflow_dispatch`). Joby: `lint` → `plan` → `apply` (`main` i `run_apply`, po zatwierdzeniu w środowisku `production`) → `smoke-test` (`main` i `run_smoke_test`); oba pola są domyślnie wyłączone. Nie uruchamiaj go z `run_apply` bez wyraźnej prośby użytkownika i nie zatwierdzaj wdrożenia za niego. Wymagane zmienne i sekrety opisuje README.
 
-State leży w GCS (`backend "gcs" {}`), a bucket i prefix podaje się w `terraform init`. Wcześniejszy lokalny state migruje administrator przed pierwszym uruchomieniem CI (README, „Zdalny state”), nie Claude. Plik planu zawiera hasła: nie publikuj go jako artefakt. Repo jest publiczne, więc logi workflow też.
+State leży w GCS (`backend "gcs" {}`), a bucket i prefix podaje się w `terraform init`. Wcześniejszy lokalny state migruje administrator przed pierwszym uruchomieniem CI (README, „Zdalny state”), nie Claude. Repo jest publiczne, więc logi i artefakty workflow też. Plik planu zawiera hasła jawnym tekstem, dlatego do artefaktu trafia tylko zaszyfrowany (`PLAN_ENCRYPTION_KEY`), a `apply` wypisuje wyłącznie wybrane outputy.
 
 Nie uruchamiaj lokalnie, nawet jeśli README to pokazuje:
 

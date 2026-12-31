@@ -264,10 +264,18 @@ terraform destroy -var="project_id=$PROJECT_ID"
 
 ### Wdrożenie przez GitHub Actions
 
-Workflow **Deploy** (`.github/workflows/deploy.yml`) uruchamia się ręcznie: Actions → Deploy → Run workflow. Zawsze robi lint i `terraform plan`. Oba pola są domyślnie wyłączone:
+Workflow **Deploy** (`.github/workflows/deploy.yml`) uruchamia się ręcznie: Actions → Deploy → Run workflow. Oba pola są domyślnie wyłączone.
 
-- `run_apply` — wdraża dokładnie ten plan, który widać w logu; działa tylko z gałęzi `main`
-- `run_smoke_test` — sprawdza, czy Airflow, JupyterHub, Grafana i Prometheus odpowiadają (do 30 minut); działa też bez `run_apply`, na istniejącym klastrze. Runner musi mieć dostęp do portów UI, więc `allowed_cidr` nie może go odcinać.
+| Job | Kiedy | Co robi |
+|-----|-------|---------|
+| `lint` | zawsze | Współdzielony `lint.yml` |
+| `plan` | po udanym lincie | `validate` i `plan`; zaszyfrowany plan trafia do artefaktu na 1 dzień |
+| `apply` | `main` i `run_apply` | Czeka na zatwierdzenie w środowisku `production`, potem wdraża plan z tego samego przebiegu |
+| `smoke-test` | `main` i `run_smoke_test`, gdy `apply` się udał lub został pominięty | Sprawdza bucket DAG-ów i do 30 minut odpytuje `http://<IP>:30080/health` |
+
+Przed zatwierdzeniem przeczytaj plan w logu joba `plan`. Zatwierdź w ciągu doby, bo potem artefakt wygasa i trzeba uruchomić workflow od nowa.
+
+Smoke test wymaga, żeby `allowed_cidr` nie odcinał runnera GitHuba od portu 30080.
 
 Ustawienia w Settings → Secrets and variables → Actions:
 
@@ -280,8 +288,11 @@ Ustawienia w Settings → Secrets and variables → Actions:
 | Variable | `TF_STATE_PREFIX` | Prefix state, ten sam co przy migracji |
 | Variable | `SSH_PUBLIC_KEY` | Treść publicznego klucza SSH |
 | Secret | `AIRFLOW_ADMIN_PASSWORD`, `AIRFLOW_ANALYST_PASSWORD`, `JUPYTERHUB_ADMIN_PASSWORD`, `JUPYTERHUB_ANALYST_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` | Hasła |
+| Secret | `PLAN_ENCRYPTION_KEY` | Losowy klucz do szyfrowania planu, np. z `openssl rand -base64 32` |
 
-Logowanie do GCP działa przez Workload Identity Federation, bez klucza konta usługi. Ogranicz provider do tego repozytorium (warunek na `assertion.repository`). Konto usługi potrzebuje praw do Compute Engine, Cloud Storage, kont usługi (tworzenie i użycie) i włączania API oraz dostępu do bucketu ze state.
+W Settings → Environments utwórz środowisko `production` i włącz w nim **Required reviewers**. Bez tego workflow z `run_apply` zatrzyma się na jobie `plan`.
+
+Logowanie do GCP działa przez Workload Identity Federation, bez klucza konta usługi. Ogranicz provider do tego repozytorium (warunek na `assertion.repository`) i powiąż konto usługi po `attribute.repository`, a nie po `subject`: job ze środowiskiem ma inny `subject` niż pozostałe. Konto usługi potrzebuje praw do Compute Engine, Cloud Storage, kont usługi (tworzenie i użycie) i włączania API oraz dostępu do bucketu ze state.
 
 Workflow używa domyślnych wartości pozostałych zmiennych Terraforma. Jeśli klaster stoi w innym `REGION` lub `ZONE` niż domyślne, najpierw zmień je w `terraform/variables.tf`; inaczej plan pokaże odtworzenie maszyn.
 
