@@ -1,0 +1,102 @@
+name: Lint
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+
+      - name: terraform fmt
+        run: terraform fmt -check -diff -recursive terraform/
+
+      # Bez -lockfile=readonly: w lockfile brakuje sumy h1 dla linux_amd64,
+      # paczkę providera weryfikują sumy zh.
+      - name: terraform validate
+        if: ${{ !cancelled() }}
+        run: |
+          terraform -chdir=terraform init -backend=false
+          terraform -chdir=terraform validate
+
+      # Wersja pluginu Google jest przypięta w terraform/.tflint.hcl.
+      # github.token to wbudowany token z odczytem, tylko podnosi limit API GitHuba.
+      - name: tflint
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --chdir=terraform --init
+          tflint --chdir=terraform
+
+  shell:
+    name: Bash
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SHELLCHECK_VERSION: v0.12.0
+      SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalacja ShellCheck
+        run: |
+          archive="$RUNNER_TEMP/shellcheck.tar.xz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  ${archive}" | sha256sum --check
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-${SHELLCHECK_VERSION}" >> "$GITHUB_PATH"
+
+      # SC2034: master-init.sh ma zastane nieużywane zmienne.
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck --severity=warning --exclude=SC2034 scripts/*.sh
+
+  python-yaml:
+    name: Python i YAML
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Instalacja linterów
+        run: pip install ruff==0.17.8 yamllint==1.38.0
+
+      - name: ruff check
+        run: ruff check --output-format=github .
+
+      - name: yamllint
+        if: ${{ !cancelled() }}
+        run: yamllint -d relaxed helm k8s .github/workflows

@@ -8,7 +8,7 @@ Infrastruktura kursu Apache Airflow: klaster Kubernetes (kubeadm, 1 master + 2 w
 
 Każda zmiana infrastruktury (zasoby GCP, state Terraforma, klaster) przechodzi przez commit, PR i workflow GitHub Actions. Lokalnie wolno tylko lintować i czytać.
 
-**W repo nie ma jeszcze żadnego workflow (`.github/workflows/`) ani zdalnego backendu — state jest lokalny i ignorowany przez gita.** Brak pipeline'u nie jest powodem, żeby wdrażać lokalnie: przygotuj zmianę w kodzie i powiedz użytkownikowi, że nie ma jej czym wdrożyć. Workflow z `apply` wymaga najpierw backendu `gcs` i migracji istniejącego state.
+**W repo jest tylko workflow lintujący (`.github/workflows/lint.yml`); nie ma jeszcze workflow wdrażającego ani zdalnego backendu — state jest lokalny i ignorowany przez gita.** Brak pipeline'u wdrożeniowego nie jest powodem, żeby wdrażać lokalnie: przygotuj zmianę w kodzie i powiedz użytkownikowi, że nie ma jej czym wdrożyć. Workflow z `apply` wymaga najpierw backendu `gcs` i migracji istniejącego state.
 
 Nie uruchamiaj lokalnie, nawet jeśli README to pokazuje:
 
@@ -30,27 +30,29 @@ Te operacje oraz odczyt `.env` blokuje `permissions.deny` w `.claude/settings.js
 
 ### Lint
 
-W repo nie ma testów ani konfiguracji linterów; polecenia działają na ustawieniach domyślnych. Uruchamiaj z katalogu głównego:
+W repo nie ma testów. Lint uruchamia `.github/workflows/lint.yml` na PR-ach do `main` i przez `workflow_call`, bez sekretów repozytorium. Wersje narzędzi są przypięte w workflow, a pluginu Google dla TFLint w `terraform/.tflint.hcl`; lokalnie używaj tych samych. Reguły Pythona są w `ruff.toml`. Uruchamiaj z katalogu głównego:
 
 ```bash
 # Terraform
 terraform fmt -check -recursive terraform/          # bez -check, żeby naprawić
 terraform -chdir=terraform init -backend=false
 terraform -chdir=terraform validate
+tflint --chdir=terraform --init                      # pobiera plugin Google
+tflint --chdir=terraform
 
 # Bash
 bash -n scripts/<plik>.sh                           # sama składnia
-shellcheck -S warning scripts/*.sh
+shellcheck -S warning -e SC2034 scripts/*.sh
 
 # Python
 ruff check .                                        # --fix, żeby naprawić
-ruff format --check .
+ruff format --check .                               # nie ma tego w CI
 
 # YAML (Helm values i manifesty)
-yamllint -d relaxed helm k8s
+yamllint -d relaxed helm k8s .github/workflows
 ```
 
-`terraform fmt`, `shellcheck` i `ruff` zgłaszają zastane błędy — porównuj wynik ze stanem sprzed swojej zmiany i nie mieszaj porządków z inną zmianą w jednym commicie.
+Zastane błędy zgłasza `ruff format` (3 pliki) i `shellcheck` bez wykluczenia SC2034 (nieużywane zmienne w `master-init.sh`); `yamllint` wypisuje ostrzeżenia o długości linii, które nie przerywają CI. Nie mieszaj porządków z inną zmianą w jednym commicie.
 
 `stress_test.py` to nie test kodu: obciąża żywy klaster Spark Connect, którego obecna infrastruktura już nie stawia.
 
@@ -101,7 +103,7 @@ Zależności, których nie widać w jednym pliku:
 
 ## Znane niespójności
 
-- `master-init.sh` ma `$2024` w podwójnych cudzysłowach (logi z hasłem Grafany). Przy `set -u` przerywa to skrypt po instalacji monitoringu, więc `SETUP ZAKOŃCZONY` nigdy się nie pojawia.
+- `master-init.sh` loguje hasło Grafany wpisane na sztywno, a nie to z metadanych (`tf_grafana_admin_password`), którego faktycznie używa instalacja.
 - `notebooks/airflow_helper.py` wywołuje nieistniejący DAG `analityk_run_script` i zakłada inny schemat haseł niż `master-init.sh`.
 - Nic nie ustawia zmiennej Airflow `dag_bucket` ani `DAG_BUCKET` w JupyterHubie, a DAG-i i helper ich wymagają.
 - `destroy.sh` nie przekazuje wymaganych zmiennych z hasłami.
