@@ -8,7 +8,9 @@ Infrastruktura kursu Apache Airflow: klaster Kubernetes (kubeadm, 1 master + 2 w
 
 Każda zmiana infrastruktury (zasoby GCP, state Terraforma, klaster) przechodzi przez commit, PR i workflow GitHub Actions. Lokalnie wolno tylko lintować i czytać.
 
-**W repo jest tylko workflow lintujący (`.github/workflows/lint.yml`); nie ma jeszcze workflow wdrażającego ani zdalnego backendu — state jest lokalny i ignorowany przez gita.** Brak pipeline'u wdrożeniowego nie jest powodem, żeby wdrażać lokalnie: przygotuj zmianę w kodzie i powiedz użytkownikowi, że nie ma jej czym wdrożyć. Workflow z `apply` wymaga najpierw backendu `gcs` i migracji istniejącego state.
+Wdraża `.github/workflows/deploy.yml`, uruchamiany ręcznie (`workflow_dispatch`). Zawsze robi lint i `plan`; `run_apply` (tylko z `main`) i `run_smoke_test` są domyślnie wyłączone. Nie uruchamiaj go z `run_apply` bez wyraźnej prośby użytkownika. Wymagane zmienne i sekrety opisuje README.
+
+State leży w GCS (`backend "gcs" {}`), a bucket i prefix podaje się w `terraform init`. Wcześniejszy lokalny state migruje administrator przed pierwszym uruchomieniem CI (README, „Zdalny state”), nie Claude. Plik planu zawiera hasła: nie publikuj go jako artefakt. Repo jest publiczne, więc logi workflow też.
 
 Nie uruchamiaj lokalnie, nawet jeśli README to pokazuje:
 
@@ -59,7 +61,8 @@ Zastane błędy zgłasza `ruff format` (3 pliki) i `shellcheck` bez wykluczenia 
 ### Odczyt
 
 ```bash
-# Terraform (plan wymaga project_id i pięciu haseł, np. przez TF_VAR_*; bez pliku state pokaże tworzenie wszystkiego)
+# Terraform (plan wymaga project_id i pięciu haseł, np. przez TF_VAR_*; poniższe wymagają init ze zdalnym state)
+terraform -chdir=terraform init -backend-config="bucket=<BUCKET>" -backend-config="prefix=<PREFIX>"
 terraform -chdir=terraform plan -var="project_id=<PROJECT_ID>"
 terraform -chdir=terraform output
 terraform -chdir=terraform state list
@@ -98,7 +101,8 @@ Zależności, których nie widać w jednym pliku:
 - **Green-blue:** Service `airflow-active` (NodePort 30080) wybiera slot po etykiecie `slot`. Oba sloty dzielą jedną bazę Postgres, więc scheduler może działać tylko w aktywnym; pilnuje tego `green-blue-switch.sh`.
 - **Nowy NodePort** trzeba dopisać do reguły `allow_ui` w `terraform/network.tf`.
 - **Region workera** jest w `worker_regions` (`network.tf`) i `worker_config` (`vms.tf`).
-- **Nowe hasło lub parametr** przechodzi przez: `.env` → `deploy.sh` (`required_vars` i `-var`) → `variables.tf` → metadane w `vms.tf` → odczyt w `master-init.sh`.
+- **Klucz SSH**: `ssh_public_key` (treść, w CI z `vars.SSH_PUBLIC_KEY`) ma pierwszeństwo; gdy jest puste, klucz jest czytany z `ssh_pub_key_path`.
+- **Nowe hasło lub parametr** przechodzi przez: `.env` → `deploy.sh` (`required_vars` i `-var`) oraz `deploy.yml` (`TF_VAR_*` i lista w kroku „Sprawdzenie konfiguracji”) → `variables.tf` → metadane w `vms.tf` → odczyt w `master-init.sh`.
 - **Role IAM konta VM** na poziomie projektu nadano ręcznie przez `gcloud` (blok w `vms.tf` jest zakomentowany).
 
 ## Znane niespójności
@@ -106,7 +110,7 @@ Zależności, których nie widać w jednym pliku:
 - `master-init.sh` loguje hasło Grafany wpisane na sztywno, a nie to z metadanych (`tf_grafana_admin_password`), którego faktycznie używa instalacja.
 - `notebooks/airflow_helper.py` wywołuje nieistniejący DAG `analityk_run_script` i zakłada inny schemat haseł niż `master-init.sh`.
 - Nic nie ustawia zmiennej Airflow `dag_bucket` ani `DAG_BUCKET` w JupyterHubie, a DAG-i i helper ich wymagają.
-- `destroy.sh` nie przekazuje wymaganych zmiennych z hasłami.
+- `destroy.sh` nie przekazuje wymaganych zmiennych z hasłami i zakłada, że `terraform init` ze zdalnym state już wykonano.
 - README odwołuje się do nieistniejących w repo `.env.example`, `Datasets/` i plików `*_presentation.md`, `*_basics.md`. Podaje też bucket `{project}-airflow-spark-dags`; faktyczna nazwa to `<project>-airflow-spark-course-dags`.
 - Outputy `airflow_ui` (port 8080) i `spark_master_ui` są nieaktualne; Airflow działa na 30080, a Sparka usunięto.
 - `.gitignore` ignoruje `*.json` poza `helm/` i `.claude/settings.json`; inne pliki JSON wymagają `git add -f` albo kolejnego wyjątku.
