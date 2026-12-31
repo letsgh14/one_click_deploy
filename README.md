@@ -202,6 +202,7 @@ gsutil -m cp scripts/*.py gs://{project}-airflow-spark-dags/dags/admin/
 ├── scripts/
 │   ├── deploy.sh               # Główny skrypt deploy (invoke terraform)
 │   ├── destroy.sh              # Usuń całą infrastrukturę
+│   ├── setup_oidc.sh           # Jednorazowa konfiguracja CI (OIDC, state, zmienne)
 │   ├── master-init.sh          # Startup script dla mastera
 │   ├── worker-join.sh          # Startup script dla workerów
 │   └── green-blue-switch.sh    # Zero-downtime deployment tool
@@ -277,6 +278,18 @@ Przed zatwierdzeniem przeczytaj plan w logu joba `plan`. Zatwierdź w ciągu dob
 
 Smoke test wymaga, żeby `allowed_cidr` nie odcinał runnera GitHuba od portu 30080.
 
+#### Konfiguracja jednorazowa
+
+Administrator uruchamia raz, po `gcloud auth login` i `gh auth login`:
+
+```bash
+./scripts/setup_oidc.sh <project_id>
+```
+
+Skrypt tworzy konto usługi `one-click-deploy-ci`, bucket na state, provider OIDC dla tego repozytorium oraz środowisko `production`, w którym wdrożenia zatwierdza uruchamiający. Ustawia też wszystkie zmienne z tabeli poniżej i `PLAN_ENCRYPTION_KEY`. Nie zmienia providerów innych repozytoriów. Wymaga publicznego klucza SSH (`~/.ssh/id_ed25519.pub` albo `SSH_PUB_KEY_PATH`). Hasła dodaj osobno przez `gh secret set <NAZWA>`.
+
+Konto CI dostaje szerokie role w całym projekcie, więc używaj projektu szkoleniowego.
+
 Ustawienia w Settings → Secrets and variables → Actions:
 
 | Rodzaj | Nazwa | Opis |
@@ -298,7 +311,7 @@ Workflow używa domyślnych wartości pozostałych zmiennych Terraforma. Jeśli 
 
 ### Zdalny state
 
-State leży w GCS. Bucket tworzy administrator, poza tym kodem Terraforma. State zawiera hasła, więc włącz wersjonowanie i ogranicz dostęp:
+State leży w GCS. Bucket tworzy `scripts/setup_oidc.sh`, poza tym kodem Terraforma. Jeśli tworzysz go ręcznie, włącz wersjonowanie i ogranicz dostęp, bo state zawiera hasła:
 
 ```bash
 gcloud storage buckets create "gs://$TF_STATE_BUCKET" --project="$PROJECT_ID" \
