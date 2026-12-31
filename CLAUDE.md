@@ -15,6 +15,7 @@ State leży w GCS (`backend "gcs" {}`), a bucket i prefix podaje się w `terrafo
 Nie uruchamiaj lokalnie, nawet jeśli README to pokazuje:
 
 - `scripts/deploy.sh` (robi `terraform apply -auto-approve`) ani `scripts/destroy.sh`
+- `scripts/setup_oidc.sh` (jednorazowa konfiguracja CI: IAM, bucket na state, zmienne w GitHubie; uruchamia ją administrator, reguły `deny` jej nie blokują)
 - `terraform apply`, `destroy`, `import`, `refresh`, `taint`/`untaint`, `state mv/rm/push`, `force-unlock`, `init -migrate-state`
 - `scripts/green-blue-switch.sh deploy|switch|rollback`, `helm install/upgrade/uninstall/rollback`, `kubectl apply/patch/scale/delete/edit/exec`
 - modyfikujących poleceń `gcloud` i `gsutil` (create, delete, update, IAM, `cp`/`rm` do bucketów)
@@ -101,6 +102,7 @@ Zależności, których nie widać w jednym pliku:
 - **Green-blue:** Service `airflow-active` (NodePort 30080) wybiera slot po etykiecie `slot`. Oba sloty dzielą jedną bazę Postgres, więc scheduler może działać tylko w aktywnym; pilnuje tego `green-blue-switch.sh`.
 - **Nowy NodePort** trzeba dopisać do reguły `allow_ui` w `terraform/network.tf`.
 - **Region workera** jest w `worker_regions` (`network.tf`) i `worker_config` (`vms.tf`).
+- **Zmienne CI** (`vars.*`, `secrets.*` w `deploy.yml`) ustawia `scripts/setup_oidc.sh`; nową dopisz w obu miejscach i w tabeli w README.
 - **Klucz SSH**: `ssh_public_key` (treść, w CI z `vars.SSH_PUBLIC_KEY`) ma pierwszeństwo; gdy jest puste, klucz jest czytany z `ssh_pub_key_path`.
 - **Nowe hasło lub parametr** przechodzi przez: `.env` → `deploy.sh` (`required_vars` i `-var`) oraz `deploy.yml` (`TF_VAR_*` i lista w kroku „Sprawdzenie konfiguracji”) → `variables.tf` → metadane w `vms.tf` → odczyt w `master-init.sh`.
 - **Role IAM konta VM** na poziomie projektu nadano ręcznie przez `gcloud` (blok w `vms.tf` jest zakomentowany).
